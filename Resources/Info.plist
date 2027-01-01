@@ -31,10 +31,21 @@
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
     <key>NSHumanReadableCopyright</key>
-    <string>LuxFiles 1.0 — a friendly file manager for macOS · ilux.app</string>
+    <string>Copyright © 2027 truongnpx. Licensed under the MIT License.</string>
     <key>NSSupportsAutomaticTermination</key>
     <false/>
     <key>NSSupportsSuddenTermination</key>
     <false/>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>luxfiles</string>
+            </array>
+            <key>CFBundleURLName</key>
+            <string>app.ilux.luxfiles</string>
+        </dict>
+    </array>
 </dict>
 </plist>
