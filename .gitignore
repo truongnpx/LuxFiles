@@ -1,0 +1,22 @@
+# Build products
+.dist/
+dist/
+.build/
+*.xcodeproj
+*.xcworkspace
+
+# macOS metadata
+.DS_Store
+._*
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Generated icons
+Resources/AppIcon-preview.png
+
+# Misc
+*.log
