@@ -10,6 +10,9 @@ enum Location: Hashable {
     case folder(URL)
 }
 
+/// A type whose cases can be enumerated by name, used for sorting.
+protocol CaseEnumerable: CaseIterable {}
+
 enum SortKey: String, CaseEnumerable, Identifiable {
     case name, dateModified, size, kind
 
@@ -312,12 +315,16 @@ enum ActiveDialog: Identifiable {
     case newFolder
     case rename(URL)
     case info(URL)
+    case searchContains
+    case searchSize
 
     var id: String {
         switch self {
         case .newFolder: return "new-folder"
         case .rename(let url): return "rename:" + url.path
         case .info(let url): return "info:" + url.path
+        case .searchContains: return "search-contains"
+        case .searchSize: return "search-size"
         }
     }
 }

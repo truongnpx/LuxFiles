@@ -112,6 +112,134 @@ final class AppState: ObservableObject {
         }
     }
 
+    // MARK: Advanced search
+
+    @Published var searchFilter = SearchFilter()
+    @Published var searchRecursive = false
+    @Published var searchResults: [FileItem] = []
+    @Published var isSearching = false
+    @Published var searchError: String?
+    @Published var searchTruncated = false
+    @Published var showContentPrompt = false
+    @Published var showTypePicker = false
+    @Published var showSizePrompt = false
+    @Published var contentPrompt = ""
+    @Published var sizeMinText = "0"
+    @Published var sizeMaxText = ""
+    @Published var sizeMinUnit: SizeUnit = .bytes
+    @Published var sizeMaxUnit: SizeUnit = .bytes
+
+    private var currentSearchFolder: URL? {
+        if case .folder(let url) = location { return url }
+        return nil
+    }
+
+    private var searchTask: Task<Void, Never>?
+    private var searchGeneration = 0
+
+    /// The search that is currently showing results, if any.
+    var activeSearch: ActiveSearch? {
+        guard isSearching || !searchResults.isEmpty, let folder = currentSearchFolder else { return nil }
+        return ActiveSearch(folder: folder, recursive: searchRecursive)
+    }
+
+    struct ActiveSearch {
+        let folder: URL
+        let recursive: Bool
+    }
+
+    func startSearch() {
+        guard let folder = currentSearchFolder else { return }
+        let folderURL = folder.standardizedFileURL
+        let filters = searchFilter
+        let recursive = searchRecursive
+        let generation = searchGeneration + 1
+        searchGeneration = generation
+        isSearching = true
+        searchError = nil
+        searchTruncated = false
+        searchTask?.cancel()
+        searchTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let found = try await FileSearch.search(
+                    in: folderURL,
+                    filters: filters,
+                    recursive: recursive,
+                    maxResults: 2000
+                )
+                guard !Task.isCancelled, self.searchGeneration == generation else { return }
+                self.searchResults = found.items
+                self.searchTruncated = found.truncated
+                self.isSearching = false
+            } catch is CancellationError {
+                return
+            } catch {
+                guard !Task.isCancelled, self.searchGeneration == generation else { return }
+                self.searchError = Self.friendlyMessage(for: error, url: folderURL)
+                self.isSearching = false
+            }
+        }
+    }
+
+    func stopSearch() {
+        searchTask?.cancel()
+        searchTask = nil
+        searchGeneration += 1
+        isSearching = false
+        searchResults = []
+        searchError = nil
+        searchTruncated = false
+    }
+
+    func resetSearch() {
+        stopSearch()
+        searchFilter = SearchFilter()
+        searchText = ""
+        if let folder = currentSearchFolder {
+            loadDirectory(folder)
+        }
+    }
+
+    func toggleRecursive() {
+        searchRecursive.toggle()
+        if isSearching || !searchResults.isEmpty {
+            startSearch()
+        }
+    }
+
+    var isSearchActive: Bool { activeSearch != nil }
+
+    /// Opens the filter that is set on the search chip.
+    func openSearchFilterSheet(_ filter: String) {
+        switch filter {
+        case "contains":
+            contentPrompt = ""
+            dialog = .searchContains
+        case "size":
+            sizeMinText = "0"
+            sizeMaxText = ""
+            sizeMinUnit = .bytes
+            sizeMaxUnit = .bytes
+            dialog = .searchSize
+        default:
+            break
+        }
+    }
+
+    /// Runs a search when the user presses Return in the search field.
+    func commitSearch() {
+        guard isFolderLocation else { return }
+        let hasKeyword = !searchFilter.containsKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let hasType = !searchFilter.fileTypes.isEmpty
+        let hasSize = searchFilter.hasSize
+        if searchText.isEmpty && !hasKeyword && !hasType && !searchFilter.isDirectory {
+            stopSearch()
+            return
+        }
+        startSearch()
+    }
+
     // MARK: Derived state
 
     var canGoBack: Bool { !backStack.isEmpty }
@@ -143,6 +271,9 @@ final class AppState: ObservableObject {
     var storageSummary: StorageSummary { StorageSummary(drives: drives) }
 
     var displayedItems: [FileItem] {
+        if activeSearch != nil {
+            return searchResults
+        }
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         var list = items
         if !showHidden {
@@ -641,6 +772,8 @@ final class AppState: ObservableObject {
             }
 
         case .info:
+            break
+        case .searchContains, .searchSize:
             break
         }
     }

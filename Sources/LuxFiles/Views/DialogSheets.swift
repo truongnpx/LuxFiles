@@ -17,6 +17,10 @@ struct DialogSheet: View {
             )
         case .info(let url):
             InfoView(url: url)
+        case .searchContains:
+            SearchContentPrompt()
+        case .searchSize:
+            SearchSizePrompt()
         }
     }
 }
