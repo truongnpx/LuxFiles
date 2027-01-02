@@ -2,8 +2,7 @@ import SwiftUI
 import AppKit
 
 struct ThisPCView: View {
-    @EnvironmentObject private var appState: AppState
-    private var state: AppState { appState }
+    @EnvironmentObject var state: AppState
 
     private let driveColumns = [GridItem(.adaptive(minimum: 300, maximum: 620), spacing: 16, alignment: .top)]
     private let folderColumns = [GridItem(.adaptive(minimum: 185, maximum: 320), spacing: 12, alignment: .top)]
@@ -337,8 +336,7 @@ struct StackedStorageBar: View {
 // MARK: - Drive card
 
 struct DriveCard: View {
-    @EnvironmentObject private var appState: AppState
-    private var state: AppState { appState }
+    @EnvironmentObject var state: AppState
     let drive: Drive
     private var _hovering = State(initialValue: false)
     private var hovering: Bool {
@@ -467,8 +465,7 @@ struct DriveCard: View {
 // MARK: - Folder tile
 
 struct QuickFolderTile: View {
-    @EnvironmentObject private var appState: AppState
-    private var state: AppState { appState }
+    @EnvironmentObject var state: AppState
     let folder: QuickFolder
     private var _hovering = State(initialValue: false)
     private var hovering: Bool {

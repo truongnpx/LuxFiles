@@ -2,8 +2,7 @@ import SwiftUI
 import AppKit
 
 struct SidebarView: View {
-    @EnvironmentObject private var appState: AppState
-    private var state: AppState { appState }
+    @EnvironmentObject var state: AppState
 
     var body: some View {
         ZStack {

@@ -38,25 +38,7 @@ final class AppState: ObservableObject {
         didSet { UserDefaults.standard.set(viewMode.rawValue, forKey: "viewMode") }
     }
 
-    // MARK: Advanced search
-
-    @Published var searchFilter = SearchFilter()
-    @Published var searchRecursive = false
-    @Published var searchResults: [FileItem] = []
-    @Published var isSearching = false
-    @Published var searchError: String?
-    @Published var searchTruncated = false
-    @Published var showContentPrompt = false
-    @Published var showTypePicker = false
-    @Published var showSizePrompt = false
-    @Published var contentPrompt = ""
-    @Published var sizeMinText = "0"
-    @Published var sizeMaxText = ""
-    @Published var sizeMinUnit: SizeUnit = .bytes
-    @Published var sizeMaxUnit: SizeUnit = .bytes
-
-    // MARK: Clipboard & dialogs
-
+    // MARK: Clipboard & operations
     @Published var clipboard: ClipboardPayload?
     @Published var cutURLs: Set<URL> = []
     @Published var isBusy = false
@@ -64,7 +46,6 @@ final class AppState: ObservableObject {
     @Published var isDropTargeted = false
 
     // MARK: Dialogs & messages
-
     @Published var dialog: ActiveDialog?
     @Published var dialogText = ""
     @Published var dialogError: String?
@@ -73,6 +54,19 @@ final class AppState: ObservableObject {
     @Published var focusSearchToken = 0
 
     let favorites: [QuickFolder]
+
+    @Published var recentURLs: [URL] = []
+
+    private var loadTask: Task<Void, Never>?
+    private var pendingSelection: Set<URL>?
+    private var gridAnchor: URL?
+    private var toastTask: Task<Void, Never>?
+    private var errorTask: Task<Void, Never>?
+    private var timer: Timer?
+    private var keyMonitor: Any?
+    private var workspaceObservers: [NSObjectProtocol] = []
+
+    // MARK: Init
 
     init() {
         favorites = QuickFolder.loadFavorites()
@@ -118,120 +112,37 @@ final class AppState: ObservableObject {
         }
     }
 
-    @Published var recentURLs: [URL] = []
+    // MARK: Derived state
 
-    private var loadTask: Task<Void, Never>?
-    private var pendingSelection: Set<URL>?
-    private var gridAnchor: URL?
-    private var toastTask: Task<Void, Never>?
-    private var errorTask: Task<Void, Never>?
-    private var timer: Timer?
-    private var keyMonitor: Any?
-    private var workspaceObservers: [NSObjectProtocol] = []
-
-    private var currentSearchFolder: URL? {
-        if case .folder(let url) = location { return url }
-        return nil
+    var canGoBack: Bool { !backStack.isEmpty }
+    var canGoForward: Bool { !forwardStack.isEmpty }
+    var canGoUp: Bool {
+        if case .folder = location { return true }
+        return false
     }
 
-    private var searchTask: Task<Void, Never>?
-    private var searchGeneration = 0
-
-    /// The search that is currently showing results, if any.
-    var activeSearch: ActiveSearch? {
-        guard isSearching || !searchResults.isEmpty, let folder = currentSearchFolder else { return nil }
-        return ActiveSearch(folder: folder, recursive: searchRecursive)
+    var isFolderLocation: Bool {
+        if case .folder = location { return true }
+        return false
     }
 
-    struct ActiveSearch {
-        let folder: URL
-        let recursive: Bool
+    var windowTitle: String {
+        guard case .folder(let url) = location else { return "This PC" }
+        if let drive = drives.first(where: { $0.url.path == url.path }) { return drive.name }
+        if url.path == "/" { return "Macintosh HD" }
+        return url.lastPathComponent
     }
 
-    func startSearch() {
-        guard let folder = currentSearchFolder else { return }
-        let folderURL = folder.standardizedFileURL
-        let filters = searchFilter
-        let recursive = searchRecursive
-        let generation = searchGeneration + 1
-        searchGeneration = generation
-        isSearching = true
-        searchError = nil
-        searchTruncated = false
-        searchTask?.cancel()
-        searchTask = Task { [weak self] in
-            guard let self else { return }
-            do {
-                let found = try await FileSearch.search(
-                    in: folderURL,
-                    filters: filters,
-                    recursive: recursive,
-                    maxResults: 2000
-                )
-                guard !Task.isCancelled, self.searchGeneration == generation else { return }
-                self.searchResults = found.items
-                self.searchTruncated = found.truncated
-                self.isSearching = false
-            } catch is CancellationError {
-                return
-            } catch {
-                guard !Task.isCancelled, self.searchGeneration == generation else { return }
-                self.searchError = Self.friendlyMessage(for: error, url: folderURL)
-                self.isSearching = false
-            }
-        }
+    var currentDrive: Drive? {
+        guard case .folder(let url) = location else { return nil }
+        return bestDrive(containing: url)
     }
 
-    func stopSearch() {
-        searchTask?.cancel()
-        searchTask = nil
-        searchGeneration += 1
-        isSearching = false
-        searchResults = []
-        searchError = nil
-        searchTruncated = false
-    }
+    var selectedDriveID: String? { currentDrive?.id }
 
-    func resetSearch() {
-        stopSearch()
-        searchFilter = SearchFilter()
-        searchText = ""
-        if let folder = currentSearchFolder {
-            loadDirectory(folder)
-        }
-    }
+    var storageSummary: StorageSummary { StorageSummary(drives: drives) }
 
-    func toggleRecursive() {
-        searchRecursive.toggle()
-        if isSearching || !searchResults.isEmpty {
-            startSearch()
-        }
-    }
-
-    var isSearchActive: Bool { activeSearch != nil }
-
-    /// Opens the filter that is set on the search chip.
-    func openSearchFilterSheet(_ filter: String) {
-        switch filter {
-        case "contains":
-            contentPrompt = ""
-            dialog = .searchContains
-        case "size":
-            sizeMinText = "0"
-            sizeMaxText = ""
-            sizeMinUnit = .bytes
-            sizeMaxUnit = .bytes
-            dialog = .searchSize
-        default:
-            break
-        }
-    }
-
-    /// The items shown in the list. During a search this is the search result.
     var displayedItems: [FileItem] {
-        if activeSearch != nil {
-            return searchResults
-        }
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         var list = items
         if !showHidden {
@@ -265,6 +176,61 @@ final class AppState: ObservableObject {
         return list
     }
 
+    nonisolated private static func compareOptionalDates(_ lhs: Date?, _ rhs: Date?) -> ComparisonResult {
+        switch (lhs, rhs) {
+        case let (l?, r?):
+            if l == r { return .orderedSame }
+            return l < r ? .orderedAscending : .orderedDescending
+        case (nil, nil):
+            return .orderedSame
+        case (nil, _):
+            return .orderedDescending
+        case (_, nil):
+            return .orderedAscending
+        }
+    }
+
+    nonisolated private static func compareSizes(_ lhs: FileItem, _ rhs: FileItem) -> ComparisonResult {
+        let l = lhs.size ?? -1
+        let r = rhs.size ?? -1
+        if l == r { return .orderedSame }
+        return l < r ? .orderedAscending : .orderedDescending
+    }
+
+    var selectedCount: Int {
+        displayedItems.reduce(0) { $0 + (selection.contains($1.url) ? 1 : 0) }
+    }
+
+    var hasSelection: Bool { !selection.isEmpty }
+
+    var selectedURLsInOrder: [URL] {
+        displayedItems.filter { selection.contains($0.url) }.map(\.url)
+    }
+
+    var canCreateFolder: Bool {
+        if case .folder = location { return !isBusy && dialog == nil }
+        return false
+    }
+
+    var canPaste: Bool {
+        if case .folder = location { return clipboard != nil && !isBusy && dialog == nil }
+        return false
+    }
+
+    func isFavoriteSelected(_ favorite: QuickFolder) -> Bool {
+        guard case .folder(let url) = location else { return false }
+        return url.path == favorite.url.path
+    }
+
+    func bestDrive(containing url: URL) -> Drive? {
+        let path = url.standardizedFileURL.path
+        return drives.filter { drive in
+            let mount = drive.url.path
+            if mount == "/" { return true }
+            return path == mount || path.hasPrefix(mount + "/")
+        }.max { $0.url.path.count < $1.url.path.count }
+    }
+
     // MARK: Navigation actions
 
     func navigate(to newLocation: Location) {
@@ -281,7 +247,6 @@ final class AppState: ObservableObject {
         location = newLocation
         selection = []
         searchText = ""
-        stopSearch()
         pendingSelection = nil
         gridAnchor = nil
         switch newLocation {
@@ -344,20 +309,6 @@ final class AppState: ObservableObject {
 
     func focusSearch() {
         focusSearchToken += 1
-    }
-
-    /// Runs a search when the user presses Return in the search field, or when
-    /// the file type prompt is shown.
-    func commitSearch() {
-        guard isFolderLocation else { return }
-        let hasKeyword = !searchFilter.containsKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let hasType = !searchFilter.fileTypes.isEmpty
-        let hasSize = searchFilter.hasSize
-        if searchText.isEmpty && !hasKeyword && !hasType && !searchFilter.isDirectory {
-            stopSearch()
-            return
-        }
-        startSearch()
     }
 
     // MARK: Loading
@@ -480,7 +431,7 @@ final class AppState: ObservableObject {
         if exists && isDirectory.boolValue && !isPackage {
             navigate(to: .folder(standard))
         } else if !NSWorkspace.shared.open(standard) {
-            showError("Couldn’t open “\(standard.lastPathComponent)”.")
+            showError("Couldn't open \\(standard.lastPathComponent).") 
         }
     }
 
@@ -518,27 +469,6 @@ final class AppState: ObservableObject {
 
     // MARK: Sorting
 
-    nonisolated private static func compareOptionalDates(_ lhs: Date?, _ rhs: Date?) -> ComparisonResult {
-        switch (lhs, rhs) {
-        case let (l?, r?):
-            if l == r { return .orderedSame }
-            return l < r ? .orderedAscending : .orderedDescending
-        case (nil, nil):
-            return .orderedSame
-        case (nil, _):
-            return .orderedDescending
-        case (_, nil):
-            return .orderedAscending
-        }
-    }
-
-    nonisolated private static func compareSizes(_ lhs: FileItem, _ rhs: FileItem) -> ComparisonResult {
-        let l = lhs.size ?? -1
-        let r = rhs.size ?? -1
-        if l == r { return .orderedSame }
-        return l < r ? .orderedAscending : .orderedDescending
-    }
-
     func sortBy(_ key: SortKey) {
         if sortKey == key {
             sortAscending.toggle()
@@ -553,63 +483,23 @@ final class AppState: ObservableObject {
     }
 
     /// Selection logic for the icon grid (supports ⌘-click and ⇧-click).
-    var selectedCount: Int {
-        displayedItems.reduce(0) { $0 + (selection.contains($1.url) ? 1 : 0) }
-    }
-
-    var hasSelection: Bool { !selection.isEmpty }
-
-    var selectedURLsInOrder: [URL] {
-        displayedItems.filter { selection.contains($0.url) }.map(\.url)
-    }
-
-    var canCreateFolder: Bool {
-        if case .folder = location { return !isBusy && dialog == nil }
-        return false
-    }
-
-    var canPaste: Bool {
-        if case .folder = location { return clipboard != nil && !isBusy && dialog == nil }
-        return false
-    }
-
-    var canGoBack: Bool { !backStack.isEmpty }
-    var canGoForward: Bool { !forwardStack.isEmpty }
-    var canGoUp: Bool { isFolderLocation }
-
-    var windowTitle: String {
-        guard case .folder(let url) = location else { return "This PC" }
-        if let drive = drives.first(where: { $0.url.path == url.path }) { return drive.name }
-        if url.path == "/" { return "Macintosh HD" }
-        return url.lastPathComponent
-    }
-
-    var currentDrive: Drive? {
-        guard case .folder(let url) = location else { return nil }
-        return bestDrive(containing: url)
-    }
-
-    var selectedDriveID: String? { currentDrive?.id }
-
-    var storageSummary: StorageSummary { StorageSummary(drives: drives) }
-
-    var isFolderLocation: Bool {
-        if case .folder = location { return true }
-        return false
-    }
-
-    func isFavoriteSelected(_ favorite: QuickFolder) -> Bool {
-        guard case .folder(let url) = location else { return false }
-        return url.path == favorite.url.path
-    }
-
-    func bestDrive(containing url: URL) -> Drive? {
-        let path = url.standardizedFileURL.path
-        return drives.filter { drive in
-            let mount = drive.url.path
-            if mount == "/" { return true }
-            return path == mount || path.hasPrefix(mount + "/")
-        }.max { $0.url.path.count < $1.url.path.count }
+    func selectFromGrid(_ item: FileItem) {
+        let flags = NSEvent.modifierFlags
+        if flags.contains(.command) {
+            if selection.contains(item.url) {
+                selection.remove(item.url)
+            } else {
+                selection.insert(item.url)
+            }
+        } else if flags.contains(.shift), let anchor = gridAnchor,
+                  let start = displayedItems.firstIndex(where: { $0.url == anchor }),
+                  let end = displayedItems.firstIndex(where: { $0.url == item.url }) {
+            let range = start <= end ? start...end : end...start
+            selection = Set(displayedItems[range].map(\.url))
+        } else {
+            selection = [item.url]
+            gridAnchor = item.url
+        }
     }
 
     func copyPaths(_ urls: [URL]) {
@@ -617,8 +507,10 @@ final class AppState: ObservableObject {
         guard !text.isEmpty else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
-        showToast(urls.count == 1 ? "Copied path" : "Copied \(urls.count) paths")
+        showToast(urls.count == 1 ? "Copied path" : "Copied \\(urls.count) paths")
     }
+
+    // MARK: Clipboard
 
     func copySelection() {
         guard dialog == nil else { return }
@@ -626,7 +518,7 @@ final class AppState: ObservableObject {
         guard !urls.isEmpty else { return }
         clipboard = ClipboardPayload(urls: urls, mode: .copy)
         cutURLs = []
-        showToast("Copied \(Fmt.itemCount(urls.count))")
+        showToast("Copied \\(Fmt.itemCount(urls.count))")
     }
 
     func cutSelection() {
@@ -635,7 +527,7 @@ final class AppState: ObservableObject {
         guard !urls.isEmpty else { return }
         clipboard = ClipboardPayload(urls: urls, mode: .move)
         cutURLs = Set(urls)
-        showToast("Cut \(Fmt.itemCount(urls.count))")
+        showToast("Cut \\(Fmt.itemCount(urls.count))")
     }
 
     func paste() {
@@ -651,7 +543,7 @@ final class AppState: ObservableObject {
 
         performFileOperation(
             busy: mode == .copy ? "Copying…" : "Moving…",
-            success: mode == .copy ? "Pasted \(Fmt.itemCount(sources.count))" : "Moved \(Fmt.itemCount(sources.count))"
+            success: mode == .copy ? "Pasted \\(Fmt.itemCount(sources.count))" : "Moved \\(Fmt.itemCount(sources.count))"
         ) {
             var created = Set<URL>()
             for source in sources {
@@ -669,25 +561,6 @@ final class AppState: ObservableObject {
                 created.insert(target.standardizedFileURL)
             }
             return created
-        }
-    }
-
-    func selectFromGrid(_ item: FileItem) {
-        let flags = NSEvent.modifierFlags
-        if flags.contains(.command) {
-            if selection.contains(item.url) {
-                selection.remove(item.url)
-            } else {
-                selection.insert(item.url)
-            }
-        } else if flags.contains(.shift), let anchor = gridAnchor,
-                  let start = displayedItems.firstIndex(where: { $0.url == anchor }),
-                  let end = displayedItems.firstIndex(where: { $0.url == item.url }) {
-            let range = start <= end ? start...end : end...start
-            selection = Set(displayedItems[range].map(\.url))
-        } else {
-            selection = [item.url]
-            gridAnchor = item.url
         }
     }
 
@@ -727,14 +600,14 @@ final class AppState: ObservableObject {
             }
             let destination = directory.appendingPathComponent(name).standardizedFileURL
             if FileManager.default.fileExists(atPath: destination.path) {
-                dialogError = "An item named “\(name)” already exists here. Choose a different name."
+                dialogError = "An item named \"\(name)\" already exists here. Choose a different name."
                 return
             }
             do {
                 try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
                 closeDialog()
                 loadDirectory(directory, selecting: [destination])
-                showToast("Created folder “\(name)”")
+                showToast("Created folder \"\(name)\"")
             } catch {
                 dialogError = Self.friendlyMessage(for: error)
             }
@@ -751,7 +624,7 @@ final class AppState: ObservableObject {
             }
             let destination = url.deletingLastPathComponent().appendingPathComponent(name).standardizedFileURL
             if FileManager.default.fileExists(atPath: destination.path) {
-                dialogError = "An item named “\(name)” already exists here. Choose a different name."
+                dialogError = "An item named \"\(name)\" already exists here. Choose a different name."
                 return
             }
             do {
@@ -762,14 +635,12 @@ final class AppState: ObservableObject {
                 if case .folder(let directory) = location {
                     loadDirectory(directory, selecting: [destination])
                 }
-                showToast("Renamed to “\(name)”")
+                showToast("Renamed to \"\(name)\"")
             } catch {
                 dialogError = Self.friendlyMessage(for: error)
             }
 
         case .info:
-            break
-        case .searchContains, .searchSize:
             break
         }
     }
@@ -780,7 +651,7 @@ final class AppState: ObservableObject {
         guard dialog == nil, !isBusy else { return }
         let urls = selectedURLsInOrder
         guard !urls.isEmpty, case .folder = location else { return }
-        performFileOperation(busy: "Duplicating…", success: "Duplicated \(Fmt.itemCount(urls.count))") {
+        performFileOperation(busy: "Duplicating…", success: "Duplicated \\(Fmt.itemCount(urls.count))") {
             var created = Set<URL>()
             for source in urls {
                 let directory = source.deletingLastPathComponent()
@@ -799,7 +670,7 @@ final class AppState: ObservableObject {
         cutURLs.subtract(urls)
         performFileOperation(
             busy: "Moving to Trash…",
-            success: "Moved \(Fmt.itemCount(urls.count)) to Trash"
+            success: "Moved \\(Fmt.itemCount(urls.count)) to Trash"
         ) {
             for url in urls {
                 try FileManager.default.trashItem(at: url, resultingItemURL: nil)
@@ -807,6 +678,7 @@ final class AppState: ObservableObject {
             return []
         }
     }
+
     func importDropped(_ urls: [URL], into folder: URL? = nil) -> Bool {
         guard !isBusy, dialog == nil else { return false }
         let destination: URL
@@ -818,9 +690,8 @@ final class AppState: ObservableObject {
             return false
         }
 
-        let fm = FileManager.default
         let sources = urls.map(\.standardizedFileURL).filter { source in
-            guard fm.fileExists(atPath: source.path) else { return false }
+            guard FileManager.default.fileExists(atPath: source.path) else { return false }
             let sourcePath = source.path
             let destinationPath = destination.path
             if sourcePath == destinationPath { return false }
@@ -829,7 +700,7 @@ final class AppState: ObservableObject {
         }
         guard !sources.isEmpty else { return false }
 
-        performFileOperation(busy: "Moving…", success: "Moved \(Fmt.itemCount(sources.count))") {
+        performFileOperation(busy: "Moving…", success: "Moved \\(Fmt.itemCount(sources.count))") {
             var created = Set<URL>()
             for source in sources {
                 if source.deletingLastPathComponent().standardizedFileURL == destination { continue }
@@ -840,67 +711,6 @@ final class AppState: ObservableObject {
             return created
         }
         return true
-    }
-
-    func infoForSelection() {
-        guard let first = selectedURLsInOrder.first else { return }
-        showInfo(for: first)
-    }
-
-    func revealInFinder() {
-        let urls = selectedURLsInOrder
-        if !urls.isEmpty {
-            NSWorkspace.shared.activateFileViewerSelecting(urls)
-        } else if case .folder(let url) = location {
-            NSWorkspace.shared.activateFileViewerSelecting([url])
-        }
-    }
-
-    func openInTerminal(_ target: URL? = nil) {
-        let terminal = URL(fileURLWithPath: "/System/Applications/Utilities/Terminal.app")
-        guard FileManager.default.fileExists(atPath: terminal.path) else {
-            showError("The Terminal app couldn’t be found.")
-            return
-        }
-        let folder: URL
-        if let target {
-            folder = target
-        } else if case .folder(let current) = location {
-            folder = current
-        } else {
-            return
-        }
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDirectory), isDirectory.boolValue else {
-            return
-        }
-        let configuration = NSWorkspace.OpenConfiguration()
-        NSWorkspace.shared.open([folder], withApplicationAt: terminal, configuration: configuration) { [weak self] _, error in
-            if let error {
-                Task { @MainActor in self?.showError(error.localizedDescription) }
-            }
-        }
-    }
-
-    func eject(_ drive: Drive) {
-        guard drive.isEjectableDrive, !isBusy else { return }
-        let wasInside = currentDrive?.id == drive.id
-        do {
-            try NSWorkspace.shared.unmountAndEjectDevice(at: drive.url)
-            showToast("Ejected “\(drive.name)”")
-            refreshDrives()
-            if wasInside && !drives.contains(where: { $0.id == drive.id }) {
-                navigate(to: .thisPC)
-            }
-        } catch {
-            showError("Couldn’t eject “\(drive.name)”. It may be in use by another app.")
-        }
-    }
-
-    func showInfo(for url: URL) {
-        guard !isBusy, dialog == nil else { return }
-        dialogError = nil
-        dialog = .info(url.standardizedFileURL)
     }
 
     private func performFileOperation(busy: String, success: String?, work: @escaping () throws -> Set<URL>?) {
@@ -935,6 +745,91 @@ final class AppState: ObservableObject {
                     self.loadDirectory(current, selecting: self.selection)
                 }
             }
+        }
+    }
+
+    // MARK: Info / Finder / Terminal / Eject
+
+    func showInfo(for url: URL) {
+        guard !isBusy, dialog == nil else { return }
+        dialogError = nil
+        dialog = .info(url.standardizedFileURL)
+    }
+
+    func infoForSelection() {
+        guard let first = selectedURLsInOrder.first else { return }
+        showInfo(for: first)
+    }
+
+    func revealInFinder() {
+        let urls = selectedURLsInOrder
+        if !urls.isEmpty {
+            NSWorkspace.shared.activateFileViewerSelecting(urls)
+        } else if case .folder(let url) = location {
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        }
+    }
+
+    func openInTerminal(_ target: URL? = nil) {
+        let terminal = URL(fileURLWithPath: "/System/Applications/Utilities/Terminal.app")
+        guard FileManager.default.fileExists(atPath: terminal.path) else {
+            showError("The Terminal app couldn't be found.")
+            return
+        }
+        let folder: URL
+        if let target {
+            folder = target
+        } else if case .folder(let current) = location {
+            folder = current
+        } else {
+            return
+        }
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDirectory), isDirectory.boolValue else {
+            return
+        }
+        let configuration = NSWorkspace.OpenConfiguration()
+        NSWorkspace.shared.open([folder], withApplicationAt: terminal, configuration: configuration) { [weak self] _, error in
+            if let error {
+                Task { @MainActor in self?.showError(error.localizedDescription) }
+            }
+        }
+    }
+
+    func eject(_ drive: Drive) {
+        guard drive.isEjectableDrive, !isBusy else { return }
+        let wasInside = currentDrive?.id == drive.id
+        do {
+            try NSWorkspace.shared.unmountAndEjectDevice(at: drive.url)
+            showToast("Ejected \"\(drive.name)\"")
+            refreshDrives()
+            if wasInside && !drives.contains(where: { $0.id == drive.id }) {
+                navigate(to: .thisPC)
+            }
+        } catch {
+            showError("Couldn't eject \"\(drive.name)\". It may be in use by another app.")
+        }
+    }
+
+    // MARK: Messages
+
+    func showToast(_ message: String) {
+        toast = message
+        toastTask?.cancel()
+        toastTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2.6))
+            guard !Task.isCancelled else { return }
+            self?.toast = nil
+        }
+    }
+
+    func showError(_ message: String) {
+        errorMessage = message
+        errorTask?.cancel()
+        errorTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(6))
+            guard !Task.isCancelled else { return }
+            self?.errorMessage = nil
         }
     }
 
@@ -1013,8 +908,8 @@ final class AppState: ObservableObject {
     // MARK: Helpers
 
     nonisolated static func validate(name: String) -> String? {
-        if name.isEmpty { return "The name can’t be empty." }
-        if name.contains("/") || name.contains(":") { return "The name can’t contain “/” or “:”." }
+        if name.isEmpty { return "The name can't be empty." }
+        if name.contains("/") || name.contains(":") { return "The name can't contain '/' or ':'." }
         if name == "." || name == ".." { return "That name is reserved. Choose another name." }
         return nil
     }
@@ -1097,11 +992,11 @@ final class AppState: ObservableObject {
             switch nsError.code {
             case NSFileReadNoPermissionError, NSFileWriteNoPermissionError:
                 if target.isEmpty {
-                    return "You don’t have permission to access this location. Grant access in System Settings › Privacy & Security."
+                    return "You don't have permission to access this location. Grant access in System Settings › Privacy & Security."
                 }
-                return "You don’t have permission to access “\(target)”. Grant access in System Settings › Privacy & Security."
+                return "You don't have permission to access \"\(target)\". Grant access in System Settings › Privacy & Security."
             case NSFileNoSuchFileError:
-                return target.isEmpty ? "The item can’t be found. It may have been moved or deleted." : "“\(target)” can’t be found. It may have been moved or deleted."
+                return target.isEmpty ? "The item can't be found. It may have been moved or deleted." : "\"\(target)\" can't be found. It may have been moved or deleted."
             case NSFileWriteFileExistsError:
                 return "An item with the same name already exists."
             case NSFileWriteVolumeReadOnlyError:
@@ -1139,27 +1034,5 @@ final class AppState: ObservableObject {
     func removeRecentURL(_ url: URL) {
         recentURLs.removeAll(where: { $0.path == url.standardizedFileURL.path })
         saveRecentURLs()
-    }
-
-    // MARK: Messages
-
-    func showToast(_ message: String) {
-        toast = message
-        toastTask?.cancel()
-        toastTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(2.6))
-            guard !Task.isCancelled else { return }
-            self?.toast = nil
-        }
-    }
-
-    func showError(_ message: String) {
-        errorMessage = message
-        errorTask?.cancel()
-        errorTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(6))
-            guard !Task.isCancelled else { return }
-            self?.errorMessage = nil
-        }
     }
 }

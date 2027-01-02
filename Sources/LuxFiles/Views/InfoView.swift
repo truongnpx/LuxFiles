@@ -124,8 +124,7 @@ struct FileDetails {
 
 struct InfoView: View {
     let url: URL
-    @EnvironmentObject private var appState: AppState
-    private var state: AppState { appState }
+    @EnvironmentObject var state: AppState
 
     private var _details = State<FileDetails?>(initialValue: nil)
     private var details: FileDetails? {

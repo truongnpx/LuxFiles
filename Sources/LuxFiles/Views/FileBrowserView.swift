@@ -2,15 +2,14 @@ import SwiftUI
 import AppKit
 
 struct FileBrowserView: View {
-    @EnvironmentObject private var appState: AppState
-    private var state: AppState { appState }
+    @EnvironmentObject var state: AppState
 
     var body: some View {
         ZStack {
             Color(nsColor: .windowBackgroundColor)
                 .ignoresSafeArea()
             content
-            if appState.isDropTargeted {
+            if state.isDropTargeted {
                 dropOverlay
             }
         }
@@ -18,9 +17,7 @@ struct FileBrowserView: View {
 
     @ViewBuilder
     private var content: some View {
-        if appState.isSearchActive {
-            searchContent
-        } else if state.isLoading {
+        if state.isLoading {
             VStack(spacing: 10) {
                 ProgressView()
                     .controlSize(.small)
@@ -43,44 +40,23 @@ struct FileBrowserView: View {
         }
     }
 
-    // MARK: Search results
-
-    private var searchContent: some View {
-        VStack(spacing: 0) {
-            SearchFilterBar()
-            Divider().opacity(0.7)
-            SearchResultsView()
-        }
-        .background(Color(nsColor: .windowBackgroundColor))
-        .overlay(alignment: .top) {
-            if let errorMessage = appState.searchError {
-                Text(errorMessage)
-                    .font(.system(size: 12))
-                    .foregroundStyle(Color.usageCritical)
-                    .padding(8)
-                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.usageCritical.opacity(0.10)))
-                    .padding(.top, 8)
-            }
-        }
-    }
-
     // MARK: List
 
     private var listView: some View {
         VStack(spacing: 0) {
             ListHeader()
             Divider().opacity(0.7)
-            List(state.displayedItems, id: \.url, selection: $appState.selection) { item in
+            List(state.displayedItems, id: \.url, selection: $state.selection) { item in
                 FileRow(item: item)
                     .onTapGesture(count: 2) {
-                        appState.open(item.url)
+                        state.open(item.url)
                     }
                     .onDrag {
                         NSItemProvider(object: item.url as NSURL)
                     }
                     .dropDestination(for: URL.self) { urls, _ in
                         guard item.isBrowsableDirectory else { return false }
-                        return appState.importDropped(urls, into: item.url)
+                        return state.importDropped(urls, into: item.url)
                     }
                     .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
                     .listRowSeparator(.hidden)
@@ -123,9 +99,9 @@ struct FileBrowserView: View {
 
     private var emptyView: some View {
         Group {
-            if !appState.searchText.trimmingCharacters(in: .whitespaces).isEmpty {
+            if !state.searchText.trimmingCharacters(in: .whitespaces).isEmpty {
                 CenteredMessage(
-                    title: "No results for “\(appState.searchText)”",
+                    title: "No results for “\(state.searchText)”",
                     message: "Check the spelling or try a different search term."
                 ) {
                     Image(systemName: "magnifyingglass")
@@ -211,8 +187,7 @@ struct FileBrowserView: View {
 // MARK: - List header
 
 struct ListHeader: View {
-    @EnvironmentObject private var appState: AppState
-    private var state: AppState { appState }
+    @EnvironmentObject var state: AppState
 
     var body: some View {
         HStack(spacing: 0) {
@@ -257,8 +232,7 @@ struct ListHeader: View {
 // MARK: - List row
 
 struct FileRow: View {
-    @EnvironmentObject private var appState: AppState
-    private var state: AppState { appState }
+    @EnvironmentObject var state: AppState
     let item: FileItem
 
     var body: some View {
@@ -321,8 +295,7 @@ struct FileRow: View {
 // MARK: - Grid tile
 
 struct FileGridTile: View {
-    @EnvironmentObject private var appState: AppState
-    private var state: AppState { appState }
+    @EnvironmentObject var state: AppState
     let item: FileItem
     private var _hovering = State(initialValue: false)
     private var hovering: Bool {
@@ -331,11 +304,11 @@ struct FileGridTile: View {
     }
 
     private var isSelected: Bool {
-        appState.selection.contains(item.url)
+        state.selection.contains(item.url)
     }
 
     private var menuTargets: Set<URL> {
-        if isSelected && appState.selection.count > 1 { return appState.selection }
+        if isSelected && state.selection.count > 1 { return state.selection }
         return [item.url]
     }
 
@@ -370,7 +343,7 @@ struct FileGridTile: View {
         .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .onHover { hovering = $0 }
         .onTapGesture(count: 2) {
-            appState.open(item.url)
+            state.open(item.url)
         }
         .onTapGesture {
             state.selectFromGrid(item)
@@ -380,7 +353,7 @@ struct FileGridTile: View {
         }
         .dropDestination(for: URL.self) { urls, _ in
             guard item.isBrowsableDirectory else { return false }
-            return appState.importDropped(urls, into: item.url)
+            return state.importDropped(urls, into: item.url)
         }
         .contextMenu {
             SelectionMenu(urls: menuTargets)
@@ -392,8 +365,7 @@ struct FileGridTile: View {
 // MARK: - Context menu
 
 struct SelectionMenu: View {
-    @EnvironmentObject private var appState: AppState
-    private var state: AppState { appState }
+    @EnvironmentObject var state: AppState
     let urls: Set<URL>
 
     var body: some View {
@@ -414,26 +386,26 @@ struct SelectionMenu: View {
         let single = ordered.count == 1 ? ordered[0] : nil
 
         Button(ordered.count == 1 ? "Open" : "Open \(ordered.count) Items") {
-            appState.selection = urls
+            state.selection = urls
             state.openSelection()
         }
         if let single {
             Button("Get Info") {
-                appState.selection = [single]
+                state.selection = [single]
                 state.showInfo(for: single)
             }
             Button("Rename") {
-                appState.selection = [single]
+                state.selection = [single]
                 state.beginRename()
             }
         }
         Divider()
         Button("Copy") {
-            appState.selection = urls
+            state.selection = urls
             state.copySelection()
         }
         Button("Cut") {
-            appState.selection = urls
+            state.selection = urls
             state.cutSelection()
         }
         Button("Paste") {
@@ -441,7 +413,7 @@ struct SelectionMenu: View {
         }
         .disabled(!state.canPaste)
         Button("Duplicate") {
-            appState.selection = urls
+            state.selection = urls
             state.duplicateSelection()
         }
         Divider()
@@ -460,7 +432,7 @@ struct SelectionMenu: View {
         }
         Divider()
         Button("Move to Trash", role: .destructive) {
-            appState.selection = urls
+            state.selection = urls
             state.trashSelection()
         }
     }

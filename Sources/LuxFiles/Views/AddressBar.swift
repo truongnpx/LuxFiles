@@ -71,8 +71,7 @@ extension AppState {
 }
 
 struct BreadcrumbView: View {
-    @EnvironmentObject private var appState: AppState
-    private var state: AppState { appState }
+    @EnvironmentObject var state: AppState
 
     var body: some View {
         let crumbs = state.breadcrumbs
@@ -124,8 +123,7 @@ struct BreadcrumbView: View {
 }
 
 private struct CrumbButton: View {
-    @EnvironmentObject private var appState: AppState
-    private var state: AppState { appState }
+    @EnvironmentObject var state: AppState
     let crumb: Breadcrumb
     let isCurrent: Bool
     private var _hovering = State(initialValue: false)
@@ -176,8 +174,7 @@ private struct CrumbButton: View {
 // MARK: - Address bar
 
 struct AddressBar: View {
-    @EnvironmentObject private var appState: AppState
-    private var state: AppState { appState }
+    @EnvironmentObject var state: AppState
 
     var body: some View {
         HStack(spacing: 10) {
@@ -229,8 +226,7 @@ struct AddressBar: View {
 }
 
 struct SortMenu: View {
-    @EnvironmentObject private var appState: AppState
-    private var state: AppState { appState }
+    @EnvironmentObject var state: AppState
 
     var body: some View {
         Menu {
@@ -285,8 +281,7 @@ struct SortMenu: View {
 // MARK: - Status bar
 
 struct StatusBar: View {
-    @EnvironmentObject private var appState: AppState
-    private var state: AppState { appState }
+    @EnvironmentObject var state: AppState
 
     var body: some View {
         HStack(spacing: 7) {

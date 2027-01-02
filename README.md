@@ -1,11 +1,11 @@
 # LuxFiles
 
-LuxFiles là ứng dụng quản lý file trên macOS, phỏng theo **This PC** (Windows) và **Finder** (macOS). Ứng dụng cho phép bạn xem ổ đĩa, dung lượng, thư mục nhanh, và duyệt file với chế độ danh sách hoặc lưới.
+LuxFiles là ứng dụng quản lý file trên macOS, phóng में **This PC** (Windows) và **Finder** (macOS). Ứng dụng cho phép bạn xem ổ đĩa, dung lượng, thư mục nhanh, và duyệt file với chế độ danh sách hoặc lưới.
 
 - **Platform:** macOS 14.0+
 - **Language:** Swift 5.9 / SwiftUI
 - **Build:** Swift Package Manager
-- **Tính năng chính:** This PC, sidebar, breadcrumb, list/grid view, Quick Look thumbnail, dialog Rename/New Folder/Info, eject ổ, mở Terminal, reveal in Finder, kéo thả file, và tìm kiếm nâng cao.
+- **Tính năng chính:** This PC, sidebar, breadcrumb, list/grid view, Quick Look thumbnail, dialog Rename/New Folder/Info, eject ổ, mở Terminal, reveal in Finder.
 
 ---
 
@@ -55,7 +55,7 @@ Hoặc chạy binary trực tiếp (chưa codesign):
 ### Mở folder ngay khi khởi động
 
 ```bash
-open dist/LuxFiles.app /đường/dẫn/đến/thư/mục
+open -a dist/LuxFiles.app /đường/dẫn/đến/thư/mục
 ```
 
 Hoặc chạy binary trực tiếp với path làm argument:
@@ -81,34 +81,6 @@ Hoặc chạy binary trực tiếp với path làm argument:
 - Tìm kiếm ngay trong thư mục hiện tại.
 - Hiển thị file ẩn (⌘⇧.).
 
-### Kéo thả (drag and drop)
-- Kéo file hoặc thư mục từ Finder và thả vào LuxFiles để **mô phỏng thao tác Cut/Paste** (di chuyển vào thư mục đang xem).
-- Kéo một item trong danh sách và thả vào một thư mục khác để di chuyển nó.
-- Kéo một thư mục ra ngoài LuxFiles để **mở** thư mục đó (hiện hành động như Open).
-- Khi đang kéo vào cửa sổ, LuxFiles hiện vùng nhấn mạnh ("Drop to move items here") và có overlay khi thả được.
-- Nếu mục trùng tên, LuxFiles thêm hậu tố như ` copy` hoặc ` copy 2` để không ghi đè.
-- Không thể thả một thư mục vào chính thư mục con của nó (chống vòng lặp).
-- Kéo thả cũng hoạt động trong kết quả tìm kiếm: thả một kết quả vào một thư mục con để di chuyển nó.
-
-> Lưu ý: LuxFiles là app macOS riêng, nên thả từ Finder vào LuxFiles được xử lý bằng `NSItemProvider` với type `URL`. Nếu hệ điều hành không cấp URL cho file đó, thao tác có thể không chạy; hãy thử với một file văn bản đơn giản để kiểm tra.
-
-### Tìm kiếm nâng cao
-Bấm vào ô tìm kiếm ở thanh công cụ, gõ từ khóa rồi nhấn **Return**, hoặc dùng **⌘F** để tập trung vào ô tìm kiếm.
-
-Cơ chế:
-- **Tên:** hiển thị item trong thư mục hiện tại có tên chứa từ khóa (không phân biệt hoa/thường).
-- **Loại file:** chọn loại trong menu *File type* (ví dụ plain text, PDF, hình ảnh, video, zip). Có thể chọn nhiều loại cùng lúc.
-- **Chứa trong nội dung:** nhập một từ hoặc cụm từ. LuxFiles đọc nội dung file văn bản và hiển thị file có chứa cụm đó (không phân biệt hoa/thường). Chỉ đọc tối đa ~8 MB mỗi file để app không bị treo với file rất lớn.
-- **Thư mục:** chỉ hiển thị thư mục.
-- **Dung lượng:** nhập khoảng dung lượng (Bytes, KB, MB, GB) và LuxFiles chỉ hiển thị file trong khoảng đó.
-
-Mỗi bộ lọc hiện thành một chip có dấu x để xóa nhanh. Có tùy chọn **Include subfolders** để tìm trong cả cây thư mục con (mặc định chỉ thư mục hiện tại).
-
-Giới hạn:
-- Kết quả tối đa 2000 mục; khi đạt giới hạn, header ghi "limit reached".
-- Tìm trong nội dung chạy trên thread nền, nên giao diện không bị treo.
-- Tìm kiếm chỉ chạy trong thư mục đang xem (hoặc cây con nếu bật *Include subfolders*), không quét toàn bộ ổ đĩa.
-
 ### Thanh công cụ & navigation
 - Breadcrumb (đường dẫn).
 - Back / Forward / Enclosing Folder.
@@ -121,8 +93,6 @@ Giới hạn:
 - **New Folder:** tạo thư mục mới.
 - **Rename:** đổi tên file/thư mục.
 - **Get Info:** chi tiết file/ổ đĩa, kích thước thư mục.
-- **Search inside files:** nhập từ khóa để tìm trong nội dung file.
-- **Search by size:** nhập khoảng dung lượng để lọc.
 
 ---
 
@@ -138,8 +108,7 @@ LuxFiles/
 ├── Sources/LuxFiles/
 │   ├── LuxFilesApp.swift    # Entry point @main
 │   ├── AppState.swift       # ObservableObject quản lý state
-│   ├── Models.swift         # Location, Drive, FileItem, QuickFolder, ActiveDialog
-│   ├── Search.swift         # Logic tìm kiếm: SearchFilter, ContentSearcher, FileSearch
+│   ├── Models.swift         # Location, Drive, FileItem, QuickFolder,...
 │   ├── Components.swift     # Component UI dùng lại (CapacityBar, DriveGlyph, FileIcon, ThumbnailStore,...)
 │   ├── Formatters.swift     # Format byte, date, percent
 │   ├── Utilities.swift      # VisualEffectView, WindowHelper
@@ -147,15 +116,14 @@ LuxFiles/
 │       ├── ContentView.swift      # Root view, NavigationSplitView
 │       ├── SidebarView.swift      # Sidebar This PC, Quick Access, Devices
 │       ├── ThisPCView.swift       # Trang This PC (ổ đĩa, storage, folders)
-│       ├── FileBrowserView.swift  # List/Grid trình duyệt file
-│       ├── AddressBar.swift       # Breadcrumb + thanh address + status bar
+│       ├── FileBrowserView.swift # List/Grid trình duyệt file
+│       ├── AddressBar.swift       # Breadcrumb + thao tác thanh address
 │       ├── InfoView.swift         # Dialog thông tin file/ổ
-│       ├── DialogSheets.swift     # Dialog New Folder / Rename / tìm kiếm
-│       └── SearchUI.swift         # Thanh tìm kiếm, chip bộ lọc, kết quả, hộp thoại tìm kiếm
+│       └── DialogSheets.swift     # Dialog New Folder / Rename
 ├── scripts/
 │   ├── build_app.sh          # Script build .app
-│   ├── smoke_check.sh        # Script kiểm tra build
-│   └── make_icon.swift       # Script tạo icon từ symbol
+│   ├── make_icon.swift       # Script tạo icon từ symbol
+│   └── smoke_check.sh        # Kiểm tra build nhanh
 └── dist/
     └── LuxFiles.app          # Kết quả build (không commit)
 ```
@@ -173,19 +141,6 @@ LuxFiles/
 - **Sorting / View mode / Hidden files:** lưu vào UserDefaults.
 - **Clipboard:** `clipboard: ClipboardPayload?`, `cutURLs`.
 - **Dialogs / Toasts / Errors:** `dialog`, `toast`, `errorMessage`.
-- **Search:** `searchFilter`, `searchResults`, `isSearching`, `searchError`, `searchTruncated`, `searchRecursive`.
-
-Khi có tìm kiếm đang chạy, `displayedItems` trả về `searchResults` thay vì `items`, nên list hiện kết quả tìm kiếm.
-
----
-
-## Thêm tính năng / mở rộng
-
-- Thêm favorites / quick access custom: sửa `QuickFolder.loadFavorites()` trong `Models.swift`.
-- Thêm recent folders: lưu mảng URL vào UserDefaults, hiển thị trong This PC.
-- Thêm view mode khác (list chi tiết, column width custom).
-- Thêm tìm kiếm theo metadata (ngày tạo, thẻ, EXIF): mở rộng `SearchFilter` trong `Search.swift` và thêm trường vào `FileItem`.
-- Thêm tìm kiếm toàn đĩa: cần index hệ thống (Spotlight) hoặc chạy `FileSearch` trên thư mục gốc, kèm giới hạn kết quả.
 
 ---
 
@@ -202,16 +157,23 @@ Trong trường hợp đó, dùng `scripts/smoke_check.sh` để kiểm tra proj
 
 ---
 
+## Thêm tính năng / mở rộng
+
+- Thêm favorites / quick access custom: sửa `QuickFolder.loadFavorites()` trong `Models.swift`.
+- Thêm recent folders: lưu mảng URL vào UserDefaults, hiển thị trong This PC.
+- Thêm view mode khác (list chi tiết, column width custom).
+- Thêm search across volumes (FUSE hoặc index).
+
+---
+
 ## Lưu ý
 
 - App dùng `DiskArbitration` để lấy container ID, tránh double-count khối lượng trên cùng APFS container.
 - App có fallback: nếu ổ bị unmount hoặc thư mục đang xem bị xóa, tự quay về This PC.
 - Icon app được tạo bởi `scripts/make_icon.swift` (Swift file tạo PNG iconset, chạy `swift scripts/make_icon.swift` trong thư mục project).
-- Tìm kiếm nội dung chỉ đọc file văn bản/binary thường; thư mục không bị đọc nội dung.
-- Kéo thả dùng `NSItemProvider` type `URL`. Trên macOS, việc thả từ Finder thường hoạt động; nếu một thao tác không chạy, kiểm tra quyền truy cập thư mục của app trong System Settings › Privacy & Security.
 
 ---
 
 ## License
 
-MIT. Xem file `LICENSE`.
+MIT — xem `LICENSE`.

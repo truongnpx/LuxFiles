@@ -2,8 +2,7 @@ import SwiftUI
 import AppKit
 
 struct ContentView: View {
-    @EnvironmentObject private var appState: AppState
-    private var state: AppState { appState }
+    @EnvironmentObject var state: AppState
     @FocusState private var searchFocused: Bool
 
     var body: some View {
@@ -48,17 +47,13 @@ struct ContentView: View {
             }
 
             ToolbarItemGroup(placement: .primaryAction) {
-                if state.isFolderLocation {
-                    SearchBarView(focused: $searchFocused)
-                } else {
-                    SearchField(
-                        text: $appState.searchText,
-                        isEnabled: false,
-                        focused: $searchFocused
-                    )
-                }
+                SearchField(
+                    text: $state.searchText,
+                    isEnabled: state.isFolderLocation,
+                    focused: $searchFocused
+                )
 
-                Picker("View", selection: $appState.viewMode) {
+                Picker("View", selection: $state.viewMode) {
                     Image(systemName: "list.bullet")
                         .help("List view")
                         .tag(ViewMode.list)
@@ -95,8 +90,7 @@ struct ContentView: View {
 }
 
 struct DetailContainer: View {
-    @EnvironmentObject private var appState: AppState
-    private var state: AppState { appState }
+    @EnvironmentObject var state: AppState
 
     var body: some View {
         VStack(spacing: 0) {
@@ -136,14 +130,14 @@ struct DetailContainer: View {
         }
         .animation(.easeOut(duration: 0.2), value: state.errorMessage)
         .animation(.easeOut(duration: 0.2), value: state.toast)
-        .sheet(item: $appState.dialog) { dialog in
-            DialogSheet(dialog: dialog, dialogText: $appState.dialogText)
-                .environmentObject(appState)
+        .sheet(item: $state.dialog) { dialog in
+            DialogSheet(dialog: dialog)
+                .environmentObject(state)
         }
         .dropDestination(for: URL.self) { urls, _ in
-            appState.importDropped(urls)
+            state.importDropped(urls)
         } isTargeted: { targeted in
-            appState.isDropTargeted = targeted && appState.isFolderLocation
+            state.isDropTargeted = targeted && state.isFolderLocation
         }
     }
 }

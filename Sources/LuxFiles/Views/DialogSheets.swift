@@ -2,60 +2,35 @@ import SwiftUI
 import AppKit
 
 struct DialogSheet: View {
-    @EnvironmentObject private var appState: AppState
-    @Binding var dialogText: String
+    @EnvironmentObject var state: AppState
     let dialog: ActiveDialog
-
-    init(dialog: ActiveDialog, dialogText: Binding<String>) {
-        self.dialog = dialog
-        _dialogText = dialogText
-    }
 
     var body: some View {
         switch dialog {
         case .newFolder:
-            NameDialog(
-                title: "New Folder",
-                confirmTitle: "Create",
-                placeholder: "Folder name",
-                text: $dialogText
-            )
+            NameDialog(title: "New Folder", confirmTitle: "Create", placeholder: "Folder name")
         case .rename(let url):
             NameDialog(
                 title: "Rename “\(url.lastPathComponent)”",
                 confirmTitle: "Rename",
-                placeholder: "Name",
-                text: $dialogText
+                placeholder: "Name"
             )
         case .info(let url):
             InfoView(url: url)
-        case .searchContains:
-            SearchContentPrompt()
-        case .searchSize:
-            SearchSizePrompt()
         }
     }
 }
 
 struct NameDialog: View {
-    @EnvironmentObject private var appState: AppState
-    private var state: AppState { appState }
+    @EnvironmentObject var state: AppState
     let title: String
     let confirmTitle: String
     let placeholder: String
 
     @FocusState private var fieldFocused: Bool
-    @Binding var dialogText: String
 
     private var trimmedName: String {
         state.dialogText.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    init(title: String, confirmTitle: String, placeholder: String, text: Binding<String>) {
-        self.title = title
-        self.confirmTitle = confirmTitle
-        self.placeholder = placeholder
-        _dialogText = text
     }
 
     var body: some View {
@@ -65,7 +40,7 @@ struct NameDialog: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
 
-            TextField(placeholder, text: $dialogText)
+            TextField(placeholder, text: $state.dialogText)
                 .textFieldStyle(.roundedBorder)
                 .font(.system(size: 13))
                 .focused($fieldFocused)
